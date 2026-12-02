@@ -295,6 +295,14 @@ def floor_of(name):
         return "F1"
     if re.search(r"[ชซ]นบน", k):
         return "F2"
+    # Thai ordinal words (name_key keeps 'หนง'/'สอง'/'สาม' of หนึ่ง/สอง/สาม; สี่/ห้า collapse to 1 letter - left out, digits are used
+    # for those) and the bare 'ระดับพื้นห้อง' (a house that prints one floor level, no storey word = its ground floor; a book that
+    # prints it for several different heights still gets the "more than one level read" warning from level_marks)
+    m = re.search(r"[ชซ]น(หนง|สอง|สาม)(?![ก-ฮ])", k)
+    if m:
+        return "F" + {"หนง": "1", "สอง": "2", "สาม": "3"}[m.group(1)]
+    if re.fullmatch(r"(?:ระ[ดตคศ]บ)?พนหอง", k):
+        return "F1"
     return "RF" if re.search(r"หลงคา(?!น)", k) else None
 
 

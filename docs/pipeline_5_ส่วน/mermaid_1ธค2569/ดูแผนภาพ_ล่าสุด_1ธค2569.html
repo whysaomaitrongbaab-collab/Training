@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline ล่าสุด 1 ธ.ค. 2569</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<style>
+  :root { --ink:#14213d; --muted:#5b6478; --bg:#ffffff; --line:#d9dee8; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font-family:Sarabun,"Leelawadee UI",Tahoma,sans-serif; }
+  body { padding:20px 24px 40px; }
+  h1 { font-size:22px; margin:0 0 6px; }
+  p.sub { margin:0 0 14px; color:var(--muted); font-size:14px; max-width:1100px; line-height:1.55; }
+  .legend { display:flex; flex-wrap:wrap; gap:8px 18px; margin:0 0 16px; font-size:13px; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .legend i { display:inline-block; width:18px; height:14px; border:2px solid; border-radius:3px; }
+  #wrap { overflow:auto; border:1px solid var(--line); border-radius:8px; padding:12px; background:#fff; }
+  .mermaid { text-align:center; }
+</style>
+</head>
+<body>
+<h1>Pipeline ล่าสุด — ภาพรวมทั้งเส้น (สถานะ 1 ธ.ค. 2569)</h1>
+<p class="sub">ฐานคือผัง 27 พ.ย. ทับด้วยสิ่งที่ขยับ 28–30 พ.ย. · ตัวเลขทั้งหมดมาจากบันทึกของทีม ไม่ได้วัดใหม่ · ฝั่งเว็บตรวจแค่ว่าไฟล์มีบน branch ไม่ได้ตรวจการทำงาน · รายละเอียดและตารางสิ่งที่ขยับอยู่ใน <b>pipeline_ล่าสุด_1ธค2569.md</b></p>
+<div class="legend">
+  <span><i style="background:#cfeede;border-color:#12906a"></i>ทำแล้วและวัดแล้ว</span>
+  <span><i style="background:#fff0b3;border-color:#b58900"></i>ทำบางส่วน / ยังไม่ได้วัดกับงานจริง</span>
+  <span><i style="background:#f9d0d6;border-color:#d1405a"></i>ยังไม่ได้ทำ</span>
+  <span><i style="background:#dbe7ff;border-color:#2457d6"></i>ข้อเสนอ</span>
+  <span><i style="background:#fff0b3;border-color:#6d3fd6;border-width:4px"></i>ขอบม่วงหนา = ขยับตั้งแต่ผัง 27 พ.ย.</span>
+  <span>เส้นประ = ยังไม่ต่อสายหรือยังไม่เริ่ม</span>
+</div>
+<div id="wrap"><pre class="mermaid">
+flowchart TD
+  subgraph T["ฝั่ง Training · Python ใน tools/ (มะขาม)"]
+    IN["drawing.pdf ทั้งเล่ม"]
+    P0["&lt;b&gt;Pass 0&lt;/b&gt; ชนิดหน้า + ทิศหน้า&lt;br/&gt;เวกเตอร์ใช้ได้&lt;br/&gt;เนื้อหาตะแคงในหน้าสแกน&lt;br/&gt;ยังตรวจไม่ได้"]
+    P1["&lt;b&gt;Pass 1&lt;/b&gt; กรอบชื่อแบบ&lt;br/&gt;→ รหัสแผ่น / ชื่อแผ่น&lt;br/&gt;รหัสแผ่นถูก 475/475&lt;br/&gt;สารบัญยังไม่ต่อ OCR"]
+    P2["&lt;b&gt;Pass 2&lt;/b&gt; ประเภทงานก่อสร้าง&lt;br/&gt;ข้อเสนอ: ไม่เรียกโมเดล&lt;br/&gt;รอทีมตัดสิน"]
+    P3G["&lt;b&gt;Pass 3&lt;/b&gt; แขนกริด x / y&lt;br/&gt;เวกเตอร์: ชื่อเส้นถูก 174/177&lt;br/&gt;หน้าสแกนยังไม่ได้&lt;br/&gt;เส้น dummy ยังไม่ได้"]
+    P3L["&lt;b&gt;Pass 3&lt;/b&gt; แขนระดับ (level_marks)&lt;br/&gt;ต่อเข้า proj_grid แล้ว (28 พ.ย.)&lt;br/&gt;แก้ floor_of + ค่า ≥ 30 ม. เป็น dummy (29 พ.ย.)&lt;br/&gt;13 เล่มไม่มีเฉลย: มี F1/F2 จาก 2 → 9 เล่ม&lt;br/&gt;ดูภาพยืนยันแค่ 4"]
+    PG[("Proj. Grid DB&lt;br/&gt;เส้นกริด + เมตร + ระดับชั้น")]
+    P4A["&lt;b&gt;Pass 4&lt;/b&gt; GT / SM / SS&lt;br/&gt;ครอป (Voronoi · เมล)&lt;br/&gt;→ AI อ่าน → ตรวจกติกา&lt;br/&gt;ยังไม่เคยส่งผ่านการ์ดจริง"]
+    P4V["ตัวตรวจกฎ pass4_validate.py&lt;br/&gt;(28 พ.ย.) ไม่ใช้โมเดล&lt;br/&gt;ธงเป็นผู้สมัคร ยังไม่เทียบกับแบบ&lt;br/&gt;'อ่านซ้ำเฉพาะจุดที่ขัด' ยังไม่ได้ทำ"]
+    P4B["&lt;b&gt;Pass 4&lt;/b&gt; SP แปลนโครงสร้าง&lt;br/&gt;ตารางกริด → pixel lock&lt;br/&gt;→ ตรวจว่ามีของวาดอยู่&lt;br/&gt;ล็อกได้ 26 จาก 53 หน้า&lt;br/&gt;(สแกน 25 จาก 27 ที่ล็อกไม่ได้)"]
+    P5["&lt;b&gt;Pass 5&lt;/b&gt; Matching ผูกเป็นกราฟ&lt;br/&gt;ยังไม่เริ่ม · ยังไม่มีเจ้าของ"]
+  end
+  DEST["ทางเก่าที่วิ่งครบจริงวันนี้&lt;br/&gt;Destrier (t05) อ่านทั้งเล่ม&lt;br/&gt;→ raw JSON&lt;br/&gt;รันจริงล่าสุด 12–13 พ.ย."]
+  subgraph W["ฝั่ง Constistant (เว็บ) · ตามไดอารี่ ยังไม่รวม main"]
+    KB["R1 Data Spine + R2 ความรู้ / กฎ&lt;br/&gt;(King · Ton · Im)&lt;br/&gt;Logic Check (R5) ยังไม่เริ่ม"]
+    AD["raw-extraction adapter&lt;br/&gt;→ runPipeline&lt;br/&gt;BOQ → BBS → แผนงาน → ความพร้อม"]
+    OVL["Overlay (Plan View) + Auto Overlaying v2&lt;br/&gt;วัด · นับ · หาพื้น · นับคาน&lt;br/&gt;ผู้ใช้ดูและแก้ค่า แล้วคำนวณใหม่"]
+    OCRS["OCR server (C2) อ่านป้ายบนแปลน&lt;br/&gt;ทดสอบ 50 ครอป: ตรงเป๊ะ 54%&lt;br/&gt;หลังดูดเข้ากริด 62%"]
+  end
+  FB["เก็บค่าที่ผู้ใช้แก้&lt;br/&gt;เป็นข้อมูลเทรนรอบถัดไป (ข้อเสนอ)"]
+  IN --&gt; P0
+  P0 --&gt; P1
+  P0 -.-&gt;|"ขนาดกระดาษ"| P2
+  P0 --&gt; P3G
+  P0 --&gt; P3L
+  P3G --&gt; PG
+  P3L --&gt; PG
+  P1 -.-&gt;|"ยังไม่ต่อสาย"| P3G
+  P1 -.-&gt;|"ยังไม่ต่อ"| P4A
+  P1 -.-&gt;|"ยังไม่ต่อ"| P4B
+  PG -.-&gt;|"ยังไม่ต่อ: SP ใช้ grid master จากเฉลย"| P4B
+  P4A --&gt; P4V
+  P4A --&gt; P5
+  P4B --&gt; P5
+  PG -.-&gt;|"ความสูงชั้น"| P5
+  P5 -.-&gt;|"ยังไม่เริ่ม"| AD
+  DEST --&gt; AD
+  KB -.-&gt;|"ตรวจ logic (ยังไม่ต่อ)"| AD
+  P4B --&gt; OVL
+  AD --&gt; OVL
+  OVL -.-&gt;|"อ่านป้าย"| OCRS
+  OVL -.-&gt; FB
+  P4A ~~~ DEST
+  P4A ~~~ KB
+  classDef ok fill:#cfeede,stroke:#12906a,color:#14213d
+  classDef part fill:#fff0b3,stroke:#b58900,color:#14213d
+  classDef no fill:#f9d0d6,stroke:#d1405a,color:#14213d
+  classDef plan fill:#dbe7ff,stroke:#2457d6,color:#14213d
+  classDef partNew fill:#fff0b3,stroke:#6d3fd6,stroke-width:4px,color:#14213d
+  class IN,P0,P1,DEST,AD ok
+  class P3G,PG,P4A,P4B part
+  class P3L,P4V,OVL,OCRS,KB partNew
+  class P2,FB plan
+  class P5 no
+</pre></div>
+<script>
+  mermaid.initialize({ startOnLoad: true, securityLevel: 'loose', theme: 'default',
+    themeVariables: { fontFamily: 'Sarabun, "Leelawadee UI", Tahoma, sans-serif', fontSize: '14px' },
+    flowchart: { htmlLabels: true, useMaxWidth: false, curve: 'basis', nodeSpacing: 40, rankSpacing: 55 } });
+</script>
+</body>
+</html>

@@ -716,12 +716,43 @@ def is_vector(page):
     return sum(1 for d in page.get_cdrawings() for it in d.get("items", ()) if it[0] == "l") >= 200
 
 
+IMPLAUSIBLE_M = 30.0   # no house level in the 40 GT books or the STECON 9-floor set reaches 26 m; own choice, not from a standard
+
+
+def quarantine_implausible(readings):
+    """readings -> (kept, dummies, warnings). A level of |v| >= IMPLAUSIBLE_M is a misread sign ('+' read as '4': +5.39 ->
+    45.39, ±0.00 -> -40.00, checked by eye on 2ชั้น_41 / 1ชั้น_38 / 2ชั้น_33). It is NOT repaired (the sign could be wrong in a
+    way the value cannot show) and it never becomes a floor: it is kept as a z_levels DUMMY (spec: `type:"dummy"`, id = the
+    printed level text, or the signed value when no name was bound) so the audit trail keeps what was printed. The warning names
+    the page, the value and the likely true one."""
+    kept, dummies, warns = [], {}, []
+    for r in readings:
+        v = r["value_m"]
+        if abs(v) >= IMPLAUSIBLE_M:
+            guess = round(abs(v) - 40.0, 2) if 40 <= abs(v) < 50 else None
+            key = (round(v, 2), r.get("name"))
+            d = dummies.setdefault(key, dict(id=r.get("name") or f"{v:+.2f}", level_m=round(v, 2), type="dummy", votes=0,
+                                             source_pages=set(), note="implausible as a house level - kept as a dummy, not a floor"
+                                             + (f" (a '+' read as '4'? maybe {guess:+.2f})" if guess is not None else "")))
+            d["votes"] += 1
+            d["source_pages"].add(r.get("page"))
+            warns.append(f"page {r.get('page')}: level {v:+.2f} m ({r.get('name') or 'no name'}) is not a house level - kept as a dummy"
+                         + (f" (a '+' read as '4'? maybe {guess:+.2f})" if guess is not None else ""))
+        else:
+            kept.append(r)
+    out = [dict(d, source_pages=sorted(p for p in d["source_pages"] if p is not None)) for d in dummies.values()]
+    return kept, out, warns
+
+
 def level_master_of(per_page):
     """{page: [read marks]} -> (z_levels, level_master dict, warnings) - shared by run_house and reassemble"""
     import pass3_grid as P
     readings = [dict(page=int(n), value_m=m["value_m"], name=m.get("name"))
                 for n, ms in per_page.items() for m in ms if m.get("value_m") is not None]
+    readings, dummies, quarantined = quarantine_implausible(readings)
     z, _, warns = P.build_level_master(readings)     # z_levels register only; floors come from assemble_floors
+    z = sorted(z + dummies, key=lambda e: e["level_m"])   # dummies sit in the register (type "dummy"), never in the floors
+    warns = quarantined + warns
     floors, fwarns = assemble_floors(readings)
     warns = [w for w in warns if not w.startswith("floor")] + fwarns
     # a floor emptied by the order rule (a lone misread like 'ชั้น 4' at +0.60 in a 2-storey house) stays in detail
@@ -1058,6 +1089,21 @@ def demo():
     assert by[8]["floor_level"] == "B1" and by[8]["level"] == -1.0, by[8]
     f2 = {f["floor_level"]: f for f in fl2}
     assert f2["F1"]["structure_level_m"] == 1.9 and f2["F1"]["level_m"] == 2.0 and f2["F3"]["structure_level_m"] is None
+    # 29 Nov: floors from names the 28 Nov no-GT test lost; a misread sign never reaches z_levels
+    import levelarm_probe as _L
+    for s, c in (("ระดับพื้นห้อง", "F1"), ("ระดับพื้นห้องชั้นสอง", "F2"), ("ระดับพื้นชั้นสาม", "F3"), ("ระดับพื้นชั้นหนึ่ง", "F1"),
+                 ("ระดับพื้นห้องนอน", None), ("ระดับพื้นห้องน้ำ", None), ("ระดับพื้นห้องชั้นบน", "F2")):
+        assert _L.floor_of(s) == c, (s, _L.floor_of(s))
+    z, lm, w = level_master_of({1: [dict(value_m=0.4, name="ระดับพื้นห้อง"), dict(value_m=3.2, name="ระดับพื้นห้องชั้นสอง"),
+                                    dict(value_m=45.39, name="ระดับพื้นห้องชั้นสอง"), dict(value_m=-40.0, name="ระดับอ้างอิง")]})
+    assert [f["floor_level"] for f in lm["level"]["floors"]] == ["F1", "F2"], lm
+    assert [e["type"] for e in z if abs(e["level_m"]) >= IMPLAUSIBLE_M] == ["dummy", "dummy"], z   # kept as dummies ...
+    assert all(abs(f["level_m"]) < IMPLAUSIBLE_M for f in lm["detail"] if f["level_m"] is not None), lm   # ... never a floor
+    assert [e.get("type") for e in z if abs(e["level_m"]) < IMPLAUSIBLE_M] == [None, None], z
+    d45 = next(e for e in z if e["level_m"] == 45.39)
+    assert d45["id"] == "ระดับพื้นห้องชั้นสอง" and d45["votes"] == 1 and d45["source_pages"] == [1] and "+5.39" in d45["note"], d45
+    assert [e["level_m"] for e in z] == sorted(e["level_m"] for e in z), z
+    assert sum("kept as a dummy" in x for x in w) == 2 and any("+5.39" in x for x in w), w
     print("demo ok")
 
 

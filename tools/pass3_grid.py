@@ -13,11 +13,17 @@ tools/pass3_grid.py — Pass 3 "Grid Ref Detect" ตามแผนภาพข�
                -> **Grid Master DB** = merge_plans(): รวมแปลนทุกหน้าของบ้านเป็นเส้นชุดเดียว เรียงด้วยชื่อเส้นที่ซ้ำกัน
                   (ต่างแปลนต่างจุดเริ่ม 0 -> เลื่อนให้ชื่อที่ซ้ำตรงกัน; ชื่อซ้ำ >= 2 เส้นแต่ระยะไม่ตรงกัน = ทิ้งแปลนนั้นพร้อมเตือน
                   ไม่เฉลี่ยให้เนียน; ชื่อซ้ำเส้นเดียว = รับแต่ติดธง weak)
-  Leveling   : Find ART = route_page(): รหัสแผ่นขึ้นต้น A (จาก Pass 1) จัดอันดับด้วยชื่อแผ่น/เลขระดับในข้อความฝัง
+  Leveling   : (ตั้งแต่ 2026-11-28, --level-source auto) ระดับมาจาก level_marks.py ก่อน = หาเครื่องหมาย ▽ / วงกลมระดับบนหน้าเวกเตอร์
+               ทุกหน้า แล้วอ่านเลข+ชื่อเฉพาะแถบข้างเครื่องหมาย -> floors (รหัส B* F* F*M RF RF2) + z_levels; ใช้ level_marks.json ที่มีอยู่
+               (ครบทุกหน้า) ซ้ำได้โดยไม่ OCR ใหม่ และประกอบชั้นใหม่ด้วยกติกาปัจจุบันเสมอ
+               ถ้า level_marks ไม่เจอชั้นเลย (เล่มสแกน) = ถอยไปวิธีเก่าข้างล่างทั้งก้อน (ไม่ผสมสองแหล่ง กัน z_levels กับชั้นขัดกัน)
+               วิธีเก่า: Find ART = route_page(): รหัสแผ่นขึ้นต้น A (จาก Pass 1) จัดอันดับด้วยชื่อแผ่น/เลขระดับในข้อความฝัง
                (ไม่มีหน้า A เลย = ใช้หน้าที่ข้อความฝังมีเลขระดับ >= 3 ค่า พร้อมธง; เล่ม 174 ระดับอยู่หน้าแปลนโครงสร้าง)
                Match = levelarm_probe (OCR เลขระดับ + ชื่อไทย + floor_of) -> **LVL DB** = build_level_master():
                floors[] ตามสเปก level_master (floor_level, level_m, structure_level_m, printed_as) + ทะเบียนเลขระดับ z_levels
                (ชนะด้วยจำนวนเสียงต่อชั้น; เสมอ = level_m None + candidates ไม่เดา; level_m ต้องมีใน z_levels ตามสเปก)
+               (วัดมาแล้ว คนละไฟล์ ไม่ใช่เทียบหน้าตรงๆ: วิธีเก่าบนแบบโครงสร้างเล่ม 174 ได้ 0/9 ชั้น · level_marks บนชุดสถาปัตย์ของอาคารเดียวกัน
+                ได้ 9 ชั้น · บนบ้านเฉลย 40 หลัง level_marks อ่านค่าถูก 98% ของที่อ่านได้ แต่เจอแค่ 59% ของระดับที่พิมพ์ และหน้าสแกน 0%)
   **Proj. Grid DB** = proj_grid.json: grid_master + z_levels + level_master + warnings + ที่ยังไม่ทำ
 
 ไม่ได้ทำ (ตรงตามแผนภาพแต่ยังไม่มีวิธีที่วัดแล้ว): "Find Site area", ฝั่ง PNG/หน้าสแกนของ Floor Plan (หาวงหัวเส้นจากเวกเตอร์เท่านั้น)
@@ -268,11 +274,44 @@ def check_level_master(floors, z_levels):
     return warns
 
 
+def levels_from_marks_result(res):
+    """level_marks.json (dict) -> (z_levels, floors, warnings) หรือ None เมื่อไม่มีชั้นเลย (เล่มสแกน / ไม่เจอ ▽ ที่อ่านเลขได้)
+    ประกอบชั้นใหม่จาก marks ที่เก็บไว้ = ได้กติกาปัจจุบันของ level_marks แม้ไฟล์จะเก่า และไม่ต้อง OCR ซ้ำ
+    floors = detail ทั้งหมด (รวมชั้นที่กติกาลำดับตัดทิ้ง) · ชั้นที่ตัดทิ้งไม่เข้า spec list (build_proj กรองให้)"""
+    import level_marks as LM
+    z, lm, warns = LM.level_master_of(res.get("marks") or {})
+    return (z, lm["detail"], warns) if lm["level"]["floors"] else None
+
+
+def can_reuse_marks(res, n_pages):
+    """level_marks.json เก่าใช้ซ้ำได้ก็ต่อเมื่ออ่านครบทุกหน้าของเล่มและมี OCR (ไฟล์จาก --pages 5-20 หรือ --no-ocr ห้ามใช้แทนทั้งเล่มเงียบๆ)"""
+    return bool(res.get("ocr")) and res.get("pages_read") == list(range(1, n_pages + 1))
+
+
+def choose_levels(level_source, level_pages, marks_fn, probe_fn):
+    """เลือกที่มาของระดับ -> (z_levels, floors, warnings, notes) · marks_fn() -> (got|None, note) · probe_fn() -> (z, floors, w, notes)
+    auto = level_marks ก่อน ถอยไปวิธีเก่าทั้งก้อนเมื่อไม่ได้ชั้นเลย (ไม่ผสมสองแหล่ง) · marks = ไม่ถอย (ไม่เจอ = ว่าง + note)
+    probe = วิธีเก่าอย่างเดียว · level_pages (หน้าที่สั่งเอง) เป็นของวิธีเก่าเสมอ = บังคับ probe · ฟังก์ชันที่ไม่ถูกใช้ไม่ถูกเรียก (ไม่ OCR เปล่า)"""
+    source = "probe" if level_pages else level_source
+    z_levels, floors, wl, notes = [], [], [], []
+    if source in ("auto", "marks"):
+        got, note = marks_fn()
+        notes.append(note)
+        if got:
+            z_levels, floors, wl = got
+            notes.append("level_source=level_marks")
+    if not floors and source != "marks":
+        z_levels, floors, wl, pn = probe_fn()
+        notes += pn + [f"level_source=levelarm{' (fallback)' if source == 'auto' else ''}"]
+    return z_levels, floors, wl, notes
+
+
 def build_proj(house, grid, warns_grid, z_levels, floors, warns_level, notes):
     return dict(house=house,
                 grid_master=dict(x_lines=grid["x_lines"], y_lines=grid["y_lines"], z_levels=z_levels, plans_used=grid["plans_used"]),
                 level_master=dict(pattern="level_master", level=dict(floors=[{k: f[k] for k in
-                                  ("floor_level", "level_m", "structure_level_m", "printed_as")} for f in floors]),
+                                  ("floor_level", "level_m", "structure_level_m", "printed_as")} for f in floors
+                                  if not f.get("dropped")]),          # ชั้นที่กติกาลำดับตัดทิ้ง (level_marks) อยู่แค่ใน detail
                                   detail=floors),
                 warnings=warns_grid + warns_level, notes=notes,
                 not_done=["find_site_area", "floor_plan_on_png_scanned_pages"])
@@ -320,8 +359,60 @@ def result_direct(house, ocr=True):
     return dict(house=house, pages=pages, direct=True)
 
 
+def marks_levels(house, out_dir, pdf, n_pages, engine="paddle", reuse=True, marks_file=None):
+    """ระดับจาก level_marks.py -> (got, note); got = (z_levels, floors, warnings) หรือ None
+    marks_file = level_marks.json ที่สั่งเอง (เช่นของชุดสถาปัตยกรรมของอาคารเดียวกัน: แบบโครงสร้างไม่มี ▽) ใช้ตามนั้น ไม่อ่านเล่มใหม่
+    ไม่งั้นใช้ <out>/<บ้าน>/level_marks.json ซ้ำเมื่อครบทุกหน้า (can_reuse_marks) ไม่ครบ/--fresh = อ่านทั้งเล่มใหม่ (เขียนทับไฟล์นั้น)"""
+    import level_marks as LM
+    path = Path(marks_file) if marks_file else Path(out_dir) / house / "level_marks.json"
+    if marks_file:
+        if not path.exists():
+            sys.exit(f"ไม่พบ {path}")
+        res = json.loads(path.read_text(encoding="utf-8"))
+        got = levels_from_marks_result(res)
+        return got, f"level_marks file {path}: pages_read={len(res.get('pages_read', []))} - " + ("used" if got else "no floor found")
+    res = json.loads(path.read_text(encoding="utf-8")) if reuse and path.exists() else None
+    if res and can_reuse_marks(res, n_pages):
+        how = "reused"
+    else:
+        res, _ = LM.run_house(house, ocr=True, out_dir=str(out_dir), pdf=str(pdf), engine=engine)
+        how = f"ran ocr={engine}"
+    got = levels_from_marks_result(res)
+    note = f"level_marks {how}: pages_read={len(res.get('pages_read', []))} raster_skipped={len(res.get('raster_pages_skipped', []))}"
+    return got, note + (" - used" if got else " - no floor found")
+
+
+def probe_levels(doc, recs, max_level_pages=6, level_pages=None, scan=True, scan_cap=40):
+    """วิธีเก่า (levelarm_probe OCR ทั้งหน้า) -> (z_levels, floors, warnings, notes)
+    เลือกหน้าด้วย route_page / เลขระดับในข้อความฝัง / สแกนหยาบ แล้วอ่านเลข+ชื่อ (ย้ายมาจาก run_house ทั้งก้อน ไม่เปลี่ยนตรรกะ)"""
+    notes = []
+    pages, note = rank_level_pages(level_candidates(doc, recs), max_level_pages)
+    notes.append(note) if note else None
+    if level_pages or (scan and not pages):
+        if level_pages:
+            pages = [p for p in level_pages if 1 <= p <= len(doc)]
+            notes.append("level_pages_given_by_user")
+        else:                                      # ไม่มีหน้า A / ไม่มีเลขระดับในข้อความฝัง: สแกนหยาบทั้งเล่ม (วัดแล้วว่าไม่มีทางอื่น)
+            pool = drawing_like_pages(recs)[:scan_cap]
+            turns = {r["pdf_page"]: (r.get("orient") or {}).get("turns") or 0 for r in recs}
+            counts = scan_level_counts(doc, pool, turns)
+            pages = pick_by_scan(counts, max_level_pages)
+            notes.append(f"coarse_scan pages={len(pool)} with_levels={sorted(p for p, n in counts.items() if n >= SCAN_MIN_LEVELS)}")
+    readings = []
+    for pn in pages:
+        turns = (recs[pn - 1].get("orient") or {}).get("turns") or 0
+        for r in read_page_levels(doc[pn - 1], turns):
+            readings.append(dict(r, page=pn))
+    z_levels, floors, wl = build_level_master(readings)
+    notes.append(f"level_pages_read={pages}")
+    return z_levels, floors, wl, notes
+
+
 def run_house(house, out_dir=DEFAULT_OUT, ocr=True, levels=True, max_level_pages=6, reuse=True, direct=False,
-              level_pages=None, scan=True, scan_cap=40):
+              level_pages=None, scan=True, scan_cap=40, level_source="auto", level_ocr="paddle", level_marks_file=None):
+    """level_source: auto = level_marks ก่อน ถอยไปวิธีเก่า (levelarm_probe) เมื่อไม่เจอชั้นเลย · marks = level_marks อย่างเดียว
+    (ไม่เจอ = ว่าง + note) · probe = วิธีเก่าอย่างเดียว; level_pages (เลขหน้าที่สั่งเอง) เป็นของวิธีเก่าเสมอ = บังคับ probe;
+    level_marks_file = level_marks.json ที่สั่งเอง (ชุดสถาปัตยกรรมของอาคารเดียวกัน) ใช้แทนการอ่านเล่มนี้"""
     import fitz
     import run_part1_part3 as R
     import titleblock_extract as T
@@ -344,26 +435,10 @@ def run_house(house, out_dir=DEFAULT_OUT, ocr=True, levels=True, max_level_pages
     z_levels, floors, wl, notes = [], [], [], []
     if levels:
         doc = fitz.open(T.pdf_of(house))
-        recs = result["pages"]
-        pages, note = rank_level_pages(level_candidates(doc, recs), max_level_pages)
-        notes.append(note) if note else None
-        if level_pages or (scan and not pages):
-            if level_pages:
-                pages = [p for p in level_pages if 1 <= p <= len(doc)]
-                notes.append("level_pages_given_by_user")
-            else:                                  # ไม่มีหน้า A / ไม่มีเลขระดับในข้อความฝัง: สแกนหยาบทั้งเล่ม (วัดแล้วว่าไม่มีทางอื่น)
-                pool = drawing_like_pages(recs)[:scan_cap]
-                turns = {r["pdf_page"]: (r.get("orient") or {}).get("turns") or 0 for r in recs}
-                counts = scan_level_counts(doc, pool, turns)
-                pages = pick_by_scan(counts, max_level_pages)
-                notes.append(f"coarse_scan pages={len(pool)} with_levels={sorted(p for p, n in counts.items() if n >= SCAN_MIN_LEVELS)}")
-        readings = []
-        for pn in pages:
-            turns = (recs[pn - 1].get("orient") or {}).get("turns") or 0
-            for r in read_page_levels(doc[pn - 1], turns):
-                readings.append(dict(r, page=pn))
-        z_levels, floors, wl = build_level_master(readings)
-        notes.append(f"level_pages_read={pages}")
+        z_levels, floors, wl, notes = choose_levels(
+            level_source, level_pages,
+            lambda: marks_levels(house, out_dir, T.pdf_of(house), len(doc), level_ocr, reuse, level_marks_file),
+            lambda: probe_levels(doc, result["pages"], max_level_pages, level_pages, scan, scan_cap))
     proj = build_proj(house, grid, wg, z_levels, floors, wl, notes)
     (out / "grid_master.json").write_text(json.dumps(dict(x_lines=grid["x_lines"], y_lines=grid["y_lines"],
                                                            plans_used=grid["plans_used"], warnings=wg), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -407,12 +482,13 @@ def gt_level_master(house):
     return None
 
 
-def evaluate(houses, out_dir=DEFAULT_OUT, ocr=True, levels=False, max_level_pages=6):
+def evaluate(houses, out_dir=DEFAULT_OUT, ocr=True, levels=False, max_level_pages=6, level_source="auto"):
     tot = Counter()
     for h in houses:
         gt = gt_grid(h)
         t0 = time.time()
-        proj = run_house(h, out_dir, ocr=ocr, levels=levels, max_level_pages=max_level_pages, direct=not levels)
+        proj = run_house(h, out_dir, ocr=ocr, levels=levels, max_level_pages=max_level_pages, direct=not levels,
+                         level_source=level_source)
         row = dict(house=h, seconds=round(time.time() - t0), plans=proj["grid_master"]["plans_used"])
         if gt:
             for key, g in (("x", gt[0]), ("y", gt[1])):
@@ -523,7 +599,77 @@ def demo():
     # 13. pick_by_scan: ต่ำกว่าเกณฑ์ไม่เอา · มากไปน้อย · เท่ากันหน้าน้อยก่อน · จำกัดจำนวน
     assert pick_by_scan({3: 2, 5: 9, 7: 9, 8: 4, 9: 3}, 3) == [5, 7, 8] and pick_by_scan({1: 2, 2: 1}, 5) == []
     assert pick_by_scan({1: 3}, 5) == [1] and pick_by_scan({1: 3}, 5, min_levels=4) == []
-    print("OK - self-check ผ่าน (pass3_grid: merge/route/rank/level/compare/scan)")
+    # 14. levels_from_marks_result (level_marks.json -> ชั้น): ประกอบจาก marks ที่เก็บไว้ · ไม่มีชั้น = None (ไปวิธีเก่า)
+    rd = lambda v, nm: dict(value_m=v, name=nm)
+    ok = {"marks": {"5": [rd(0.0, "ระดับพื้นชั้น 1"), rd(0.0, "ระดับพื้นชั้น 1"), rd(3.2, "ระดับพื้นชั้น 2")], "6": [rd(6.4, "ระดับพื้นหลังคา")]}}
+    got = levels_from_marks_result(ok)
+    assert got and {f["floor_level"]: f["level_m"] for f in got[1]} == {"F1": 0.0, "F2": 3.2, "RF": 6.4}, got
+    assert [e["level_m"] for e in got[0]] == [0.0, 3.2, 6.4], got[0]
+    assert levels_from_marks_result({"marks": {}}) is None and levels_from_marks_result({}) is None
+    assert levels_from_marks_result({"marks": {"1": [rd(None, "ระดับพื้นชั้น 1")]}}) is None        # ชื่อไม่มีเลข = ไม่ใช่ระดับ
+    assert levels_from_marks_result({"marks": {"1": [rd(1.5, "ระดับพื้นถนน")]}}) is None             # ระดับที่ไม่ใช่ชั้น = ไม่มีชั้น
+    # 14b. ชั้นที่กติกาลำดับตัดทิ้ง (F2 สูงกว่า F1 ไม่ได้) อยู่ใน detail แต่ไม่เข้า spec list ของ level_master
+    bad = {"marks": {"3": [rd(3.2, "ระดับพื้นชั้น 1"), rd(3.2, "ระดับพื้นชั้น 1"), rd(0.0, "ระดับพื้นชั้น 2")]}}
+    z, fl, w = levels_from_marks_result(bad)
+    assert next(f for f in fl if f["floor_level"] == "F2").get("dropped") == "out_of_order", fl
+    pj = build_proj("h", dict(x_lines=[], y_lines=[], plans_used=0), [], z, fl, w, [])
+    assert [f["floor_level"] for f in pj["level_master"]["level"]["floors"]] == ["F1"] and len(pj["level_master"]["detail"]) == 2, pj["level_master"]
+    # 15. can_reuse_marks: เฉพาะไฟล์ที่ครบทุกหน้าและมี OCR (--pages บางหน้า / --no-ocr ห้ามแทนทั้งเล่ม)
+    assert can_reuse_marks({"ocr": "paddle", "pages_read": [1, 2, 3]}, 3)
+    assert not can_reuse_marks({"ocr": "paddle", "pages_read": [5, 6]}, 3) and not can_reuse_marks({"ocr": None, "pages_read": [1, 2, 3]}, 3)
+    assert not can_reuse_marks({}, 3) and not can_reuse_marks({"ocr": "paddle", "pages_read": [1, 2, 3]}, 4)
+    # 16. marks_levels: ใช้ไฟล์ครบซ้ำโดยไม่เรียก level_marks · ไฟล์ไม่ครบ/--fresh = อ่านใหม่ พร้อมส่ง engine+pdf+out_dir ต่อ · เล่มสแกน = None
+    import tempfile
+    import level_marks as LM
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "h" / "level_marks.json"
+        f.parent.mkdir()
+        mk = lambda d, **kw: f.write_text(json.dumps(dict(d, raster_pages_skipped=[], **kw), ensure_ascii=False), encoding="utf-8")
+        calls, real = [], LM.run_house
+        LM.run_house = lambda *a, **k: (calls.append((a, k)) or (dict(ok, ocr="paddle", pages_read=[1, 2, 3], raster_pages_skipped=[]), "x"))
+        try:
+            mk(ok, ocr="paddle", pages_read=[1, 2, 3])
+            got, note = marks_levels("h", td, "ไม่มีไฟล์นี้.pdf", 3)
+            assert got and not calls and "reused" in note and note.endswith("- used"), (calls, note)
+            mk(ok, ocr="paddle", pages_read=[5])                                        # ไม่ครบ -> อ่านใหม่
+            got, note = marks_levels("h", td, "x.pdf", 3, engine="both")
+            assert got and len(calls) == 1 and "ran ocr=both" in note, (calls, note)
+            a, k = calls[0]
+            assert a == ("h",) and k["engine"] == "both" and k["pdf"] == "x.pdf" and k["out_dir"] == td and k["ocr"] is True, calls
+            mk(ok, ocr="paddle", pages_read=[1, 2, 3])
+            marks_levels("h", td, "x.pdf", 3, reuse=False)                              # --fresh -> อ่านใหม่แม้ไฟล์ครบ
+            assert len(calls) == 2, calls
+            mk(dict(marks={}), ocr="paddle", pages_read=[1, 2, 3])                      # เล่มสแกน: ไม่มีเครื่องหมายที่อ่านได้
+            got, note = marks_levels("h", td, "x.pdf", 3)
+            assert got is None and len(calls) == 2 and note.endswith("- no floor found"), (got, note)
+            mk(ok, ocr="paddle", pages_read=[1])                                         # ไฟล์ที่สั่งเอง ใช้ตามนั้นแม้ไม่ครบหน้า ไม่เรียก level_marks
+            got, note = marks_levels("h", td, "x.pdf", 99, marks_file=str(f))
+            assert got and len(calls) == 2 and note.startswith("level_marks file ") and str(f) in note and note.endswith("- used"), (calls, note)
+        finally:
+            LM.run_house = real
+    # 17. choose_levels: auto = marks ก่อน, ถอยทั้งก้อนเมื่อไม่ได้ชั้น · marks ไม่ถอย · probe ไม่แตะ marks · level_pages บังคับ probe
+    def fake(tag, found):
+        calls = []
+        m = lambda: (calls.append("m") or ((["zm"], [dict(floor_level="F1", level_m=0.0)], ["wm"]) if found else None, "level_marks note"))
+        p = lambda: (calls.append("p") or (["zp"], [dict(floor_level="F9", level_m=9.0)], ["wp"], ["probe note"]))
+        return calls, m, p
+    calls, m, p = fake("a", True)
+    z, fl, w, n = choose_levels("auto", None, m, p)
+    assert calls == ["m"] and z == ["zm"] and fl[0]["floor_level"] == "F1" and n == ["level_marks note", "level_source=level_marks"], (calls, z, n)
+    calls, m, p = fake("b", False)
+    z, fl, w, n = choose_levels("auto", None, m, p)
+    assert calls == ["m", "p"] and z == ["zp"] and w == ["wp"] and n[-1] == "level_source=levelarm (fallback)" and "probe note" in n, (calls, n)
+    calls, m, p = fake("c", False)
+    z, fl, w, n = choose_levels("marks", None, m, p)
+    assert calls == ["m"] and z == [] and fl == [] and n == ["level_marks note"], (calls, n)           # marks อย่างเดียว: ไม่ถอย
+    calls, m, p = fake("d", True)
+    z, fl, w, n = choose_levels("probe", None, m, p)
+    assert calls == ["p"] and z == ["zp"] and n[-1] == "level_source=levelarm", (calls, n)
+    for src in ("auto", "marks", "probe"):                                                           # หน้าที่สั่งเอง = วิธีเก่าเสมอ
+        calls, m, p = fake("e", True)
+        z, fl, w, n = choose_levels(src, [5, 8], m, p)
+        assert calls == ["p"] and z == ["zp"], (src, calls)
+    print("OK - self-check ผ่าน (pass3_grid: merge/route/rank/level/compare/scan/level_marks)")
 
 
 def main():
@@ -535,6 +681,14 @@ def main():
     ap.add_argument("--max-level-pages", type=int, default=6)
     ap.add_argument("--level-pages", help="เลขหน้าที่ให้อ่านเลขระดับ คั่นด้วยจุลภาค (ข้ามการหา ART/สแกนหยาบ) เช่น 5,8,10")
     ap.add_argument("--no-scan", action="store_true", help="ไม่สแกนหยาบเมื่อไม่มีหน้า A (ไม่อ่านระดับถ้าหาหน้าไม่เจอ)")
+    ap.add_argument("--level-source", choices=("auto", "marks", "probe"), default="auto",
+                    help="ที่มาของระดับ: auto = level_marks (▽/วงกลมระดับ) ก่อน ถอยไปวิธีเก่าเมื่อไม่เจอชั้นเลย · marks = level_marks อย่างเดียว · "
+                         "probe = วิธีเก่า (levelarm_probe) อย่างเดียว (--level-pages บังคับ probe)")
+    ap.add_argument("--level-ocr", choices=("paddle", "openthai", "both"), default="paddle",
+                    help="OCR ของ level_marks (openthai/both ต้องรันด้วย python ของ venv ที่ openthai_ocr/venv)")
+    ap.add_argument("--level-marks", metavar="FILE", help="level_marks.json ที่ใช้แทนการอ่านเล่มนี้ (เช่นของชุดสถาปัตยกรรมของอาคารเดียวกัน: "
+                                                          "แบบโครงสร้างอย่างเล่ม 174 ไม่มี ▽ ระดับ) ทำด้วย level_marks.py --pdf ...")
+    ap.add_argument("--fresh", action="store_true", help="ไม่ใช้ result.json / result_direct.json / level_marks.json เดิม คำนวณใหม่ทั้งหมด")
     ap.add_argument("--scan-cap", type=int, default=40, help="สแกนหยาบสูงสุดกี่หน้า (หน้าแบบแรก ๆ ตามลำดับ)")
     ap.add_argument("--eval", nargs="+", metavar="บ้าน")
     ap.add_argument("--eval-levels", action="store_true", help="--eval ด้วย: อ่านเลขระดับและเทียบ level master (ช้า)")
@@ -543,16 +697,21 @@ def main():
     if a.demo:
         return demo()
     if a.eval:
-        return evaluate(a.eval, a.out, ocr=not a.no_ocr, levels=a.eval_levels, max_level_pages=a.max_level_pages)
+        return evaluate(a.eval, a.out, ocr=not a.no_ocr, levels=a.eval_levels, max_level_pages=a.max_level_pages,
+                        level_source=a.level_source)
     if not a.house:
         ap.print_help()
         return
     proj = run_house(a.house, a.out, ocr=not a.no_ocr, levels=not a.no_levels, max_level_pages=a.max_level_pages,
                      level_pages=[int(x) for x in a.level_pages.split(",")] if a.level_pages else None,
-                     scan=not a.no_scan, scan_cap=a.scan_cap)
+                     scan=not a.no_scan, scan_cap=a.scan_cap, level_source=a.level_source, level_ocr=a.level_ocr,
+                     reuse=not a.fresh, level_marks_file=a.level_marks)
     g = proj["grid_master"]
     print(f"{a.house}: grid x {len(g['x_lines'])} เส้น y {len(g['y_lines'])} เส้น จาก {g['plans_used']} แปลน · "
           f"ระดับ {len(g['z_levels'])} ค่า ชั้น {len(proj['level_master']['detail'])} · เตือน {len(proj['warnings'])} · ลง {Path(a.out) / a.house}")
+    for n in proj["notes"]:
+        if n.startswith(("level_source", "level_marks")):
+            print("  ระดับ:", n)
     for m in proj["warnings"][:10]:
         print("  เตือน:", m)
 
