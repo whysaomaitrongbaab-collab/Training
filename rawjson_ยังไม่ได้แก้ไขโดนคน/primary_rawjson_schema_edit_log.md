@@ -437,3 +437,5 @@ entries 14:30-17:35); this edit writes them down and decides which ones apply be
 
 - **Pass numbers (later):** the t07 pass table was renumbered 1-14 (3.5->4, 4->5, 4b->6, 5->7, 5.5->8, 5.6->9,
   6->10, 7->11, 8->12, 9->13, 10->14); §1 row 5 now says pass 3 cuts, pass 4 sorts. Spec section numbers (§4b) unchanged.
+
+| 2026-12-10 | เพิ่ม `sheet_id` — id ประจำแผ่น = เลขหน้า PDF เติมศูนย์ ≥ 2 หลัก (`"01"`..`"61"`) ที่ Table 1 (§0) และหัวข้อ "`sheet_id`" ใน §2 · ระบุความสัมพันธ์กับ `png`/`doc_page` พร้อมตัวเลขที่วัด (6,000 ไฟล์แรกของ `json_แก้ไขแล้ว/`: `png` 2 หลัก 1,838 · สตริงยาว 83 · `N_M` 43 · null 24) · **แก้เฉพาะสเปค** ยังไม่ได้ใส่ `sheet_id` ในไฟล์ที่เก็บไว้ ยังไม่แก้ `check_format.py` ยังไม่แก้ prompt (Constistant `js/shared/page-index.js` ใส่ให้แล้วในดัชนีหน้า) | Claude (Sonnet 5.5, Claude Code) | มะขาม (สั่ง "จดลงไปใน primary เลยเพราะต่อจากนี้เราต้องแก้ทุกอย่าง") | ตาม `rule_of_tune.md` กฎข้อ 7 (.md แก้ได้ ต้องจดที่นี่) · ที่มา: ผล Haiku จัดประเภทหน้าบ้าน 01 — `sheet_code` ว่าง/ซ้ำได้จึงใช้ชี้แผ่นไม่ได้ |

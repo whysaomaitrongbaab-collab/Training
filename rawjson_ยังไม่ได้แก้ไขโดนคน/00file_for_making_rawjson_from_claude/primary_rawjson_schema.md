@@ -20,6 +20,7 @@ Two layers, so that no reader has to change:
 | field | filled by | from |
 |---|---|---|
 | `png`, `doc_page` | code | the job's page number |
+| `sheet_id` | code | the PDF page number, zero-padded to at least 2 digits (`"01"`..`"61"`; 3 digits when the file has 100+ pages). The sheet's own id, so a sheet can be pointed at without relying on `sheet_code` (see §2 "`sheet_id`") |
 | `source_image` / `source_pages` | code | the page image path |
 | `grid_source` | code | the house's grid-master filename |
 | `pattern` | code | pass 0, **per view** — one page can hold several patterns (§3) |
@@ -328,6 +329,14 @@ source_image, confidence_score, confidence_flags, warnings
 
 **`source_image`** = full path of the source image, e.g. `"image/<house>/<house>_หน้า19.png"` — every file coming from the same page (e.g. `_view1_...`/`_view2_...`) must have the exact same value.
 **Exception:** the grid-master file `<house>_หน้า00_gridline.json` uses `source_pages` (array of every `source_image` used to confirm the grid) instead.
+
+**`sheet_id` — every sheet gets its own id (added 2026-12-10, Makham's order: "from now on we fix everything around it"):**
+- Value = the **PDF page number, zero-padded to at least 2 digits** (`"01"`, `"19"`, `"61"`; every page of one file has the same width, so 100+ page files use 3 digits: `"007"`). **Code assigns it from the page number — the model never writes it, OCR never reads it.**
+- Why not `sheet_code` (`S-02`): it is read from the title block, can be `null` (BOQ pages, covers) and can repeat across pages. `sheet_id` is never `null` and never repeats within one PDF.
+- **Unique within one PDF only.** Across several PDFs in one project, pair it with the upload id.
+- **It follows the PDF page order.** Reordering pages or re-uploading a different file changes it; it is an address, not a content hash.
+- **Relation to `png` and `doc_page` (measured 2026-12-10 on the first 6,000 files of `json_แก้ไขแล้ว/`):** for ordinary pages `png` already holds the same zero-padded page string (house 01: `png: "19"`, `doc_page: 17`, `sheet_code: "S-02"` — `doc_page` is the *printed* position and differs from the PDF page by the cover pages). So `sheet_id` = `png` wherever `png` is the plain page string. `png` is **not** clean enough to be the id itself: 1,838 files have a 2-digit value, but 83 hold a very long string, 43 hold `N_M` sub-page tags (e.g. `"75_1"`), 24 are `null`. `sheet_id` is the clean, code-stamped one; do not backfill by reading `png`.
+- **Spec only for now.** No stored file, `check_format.py`'s WRAPPER list, or prompt carries `sheet_id` yet; Constistant's page index (`js/shared/page-index.js`, `mergePageIndex`) already stamps it on every page entry (`tests/page-sheet-id.test.js`). Stamping it into stored files and the checker is the next change.
 
 **Grid-master `png`/`doc_page` convention (pinned 2026-08-09 after houses 14-18 drifted to the opposite encoding):** `png: "00"` (or `"00b"`, `"00c"`… for additional buildings per §11a), `doc_page: null` — never the reverse (`png: null, doc_page: 0`). It is a synthesized file with no real printed page, so `doc_page` (which means "position in the real document") stays `null`; `"00"` is just the file's own conventional tag, matching how every other page's `png` field already holds its page-number string.
 
